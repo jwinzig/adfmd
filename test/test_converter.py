@@ -203,3 +203,22 @@ def test_md_to_adf(test_name):
         assert result_str == expected_str, (
             f"Conversion mismatch for {test_name}:\nExpected:\n{repr(expected_str)}\nGot:\n{repr(result_str)}"
         )
+
+
+@pytest.mark.parametrize("href", ["https://example.com/Guide_(v2)", "a(b(c)d)e(f)/g", r"a(b\)c)d"])
+def test_link_with_balanced_parentheses(href):
+    nodes = from_markdown(f"[Guide]({href})")["content"]
+    assert [node["text"] for node in nodes] == ["Guide"]
+    assert nodes[0]["marks"] == [{"type": "link", "attrs": {"href": href}}]
+
+
+def test_inline_card_with_balanced_parentheses():
+    url = "https://example.com/Guide_(v2)"
+    nodes = from_markdown(f"[{url}]({url})")["content"]
+    assert nodes == [{"type": "inlineCard", "attrs": {"url": url}}]
+
+
+@pytest.mark.parametrize("href, suffix", [("a(b", " and more)"), ("a(b", r"\ c)"), ("<a(b>", "!)")])
+def test_unmatched_opening_parenthesis_does_not_consume_following_text(href, suffix):
+    nodes = from_markdown(f"[Guide]({href}){suffix}")["content"]
+    assert [node["text"] for node in nodes] == ["Guide", suffix]

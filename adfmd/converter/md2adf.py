@@ -16,6 +16,7 @@ START_MARKER_RE = re.compile(r"^\s*<!--\s*ADF:([a-zA-Z0-9_-]+)(?::([^>]*)?)?\s*-
 END_MARKER_RE = re.compile(r"^\s*<!--\s*/ADF:([a-zA-Z0-9_-]+)\s*-->\s*$")
 
 LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+LINK_TOKEN_RE = re.compile(r"\\\S|[()\s]")
 MARK_ORDER = {
     "strong": 0,
     "em": 1,
@@ -105,6 +106,26 @@ BOLD_ITALIC_RE = re.compile(r"\*\*\*([^*]+)\*\*\*")
 BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 STRIKE_RE = re.compile(r"~~([^~]+)~~")
 ITALIC_RE = re.compile(r"\*([^*]+)\*")
+
+
+def _link_end(match: re.Match) -> int:
+    href = match.group(2)
+    if "(" not in href or (href.startswith("<") and href.endswith(">")):
+        return match.end()
+
+    # LINK_RE stops at the first ')'. Keep that fallback for unbalanced input.
+    depth = 0
+    for token in LINK_TOKEN_RE.finditer(match.string, match.start(2)):
+        char = token.group()
+        if char.isspace():
+            break
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return token.end()
+            depth -= 1
+    return match.end()
 
 
 def _split_attrs(attr_str: str) -> List[str]:
@@ -984,11 +1005,13 @@ class MarkdownParser:
                 )
             )
             name, match = matches[0]
+            end = match.end()
             if match.start() > 0:
                 nodes.append(_make_text(remaining[: match.start()], active_marks))
             if name == "link":
                 label = match.group(1)
-                url = match.group(2)
+                end = _link_end(match)
+                url = remaining[match.start(2) : end - 1]
                 label_nodes = self._parse_markdown_spans(label, active_marks)
                 if (
                     label == url
@@ -1019,5 +1042,5 @@ class MarkdownParser:
             elif name == "italic":
                 inner = match.group(1)
                 nodes.extend(self._parse_markdown_spans(inner, active_marks + [{"type": "em"}]))
-            remaining = remaining[match.end() :]
+            remaining = remaining[end:]
         return _merge_text_nodes(nodes)
